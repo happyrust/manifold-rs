@@ -12,8 +12,17 @@ fn main() {
         return;
     }
 
-    // Fix for https://github.com/bevyengine/bevy/issues/1110
     let target = env::var("TARGET").unwrap_or_default();
+
+    // Skip C++ compilation for WASM targets
+    if target.contains("wasm32") {
+        println!("cargo:rustc-cfg=wasm_target");
+        println!("cargo:rerun-if-changed=src/lib.rs");
+        println!("cargo:rerun-if-changed=src/wasm_demo.rs");
+        return;
+    }
+
+    // Fix for https://github.com/bevyengine/bevy/issues/1110
     let bevy_enabled = env::var("CARGO_FEATURE_BEVY_EXAMPLE").is_ok();
 
     if target == "x86_64-pc-windows-msvc" && bevy_enabled {

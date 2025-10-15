@@ -6,6 +6,23 @@
 #[cfg(feature = "output")]
 pub mod output;
 
+// WASM 演示模块
+#[cfg(feature = "wasm")]
+pub mod wasm_demo;
+
+// WASM bindings
+#[cfg(feature = "wasm")]
+use wasm_bindgen::prelude::*;
+
+#[cfg(feature = "wasm")]
+use serde::{Deserialize, Serialize};
+
+// 重新导出 WASM 演示类型
+#[cfg(feature = "wasm")]
+pub use wasm_demo::{DemoManifold, DemoMeshData};
+
+// 只在非 WASM 目标下包含 C++ 桥接代码
+#[cfg(not(target_arch = "wasm32"))]
 #[cxx::bridge(namespace = "manifold_rs")]
 mod ffi {
     // C++ types and signatures exposed to Rust.
@@ -145,6 +162,7 @@ mod ffi {
 }
 
 /// Boolean operation on manifolds.
+#[cfg(not(target_arch = "wasm32"))]
 pub enum BooleanOp {
     /// Union of two manifolds.
     Union,
@@ -155,8 +173,10 @@ pub enum BooleanOp {
 }
 
 /// Manifold rust wrapper for C++ polygons object.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Polygons(cxx::UniquePtr<ffi::Polygons>);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Polygons {
     /// Get the number of polygons.
     pub fn size(&self) -> usize {
@@ -170,8 +190,10 @@ impl Polygons {
 }
 
 /// Manifold rust wrapper for C++ manifold object.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Manifold(cxx::UniquePtr<ffi::Manifold>);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Manifold {
     /// Does [`Manifold`] contain triangles?
     pub fn is_empty(&self) -> bool {
@@ -331,9 +353,11 @@ impl Manifold {
 }
 
 /// Wrapper around a C++ mesh object.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Mesh(cxx::UniquePtr<ffi::Mesh>);
 
 /// Implementations for the Mesh struct.
+#[cfg(not(target_arch = "wasm32"))]
 impl Mesh {
     /// Create a new mesh from vertices and indices.
     pub fn new(vertices: &[f32], indices: &[u32]) -> Self {
@@ -368,6 +392,7 @@ impl Mesh {
 }
 
 /// Convert Mesh to Manifold struct
+#[cfg(not(target_arch = "wasm32"))]
 impl From<Mesh> for Manifold {
     fn from(mesh: Mesh) -> Self {
         mesh.to_manifold()
@@ -375,12 +400,14 @@ impl From<Mesh> for Manifold {
 }
 
 /// Convert Manifold to Mesh struct
+#[cfg(not(target_arch = "wasm32"))]
 impl From<Manifold> for Mesh {
     fn from(manifold: Manifold) -> Self {
         manifold.to_mesh()
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn test_manifold_ffi() {
     let sphere = ffi::sphere(1.0, 32);
@@ -395,3 +422,7 @@ fn test_manifold_ffi() {
     let indices = indices_binding.as_ref().unwrap().as_slice();
     assert!(!indices.is_empty());
 }
+
+// WASM 绑定已移动到 wasm_demo 模块
+
+

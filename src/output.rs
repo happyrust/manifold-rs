@@ -3,6 +3,7 @@
 
 //! Write [Mesh] to STL and PLY
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::{Manifold, Mesh};
 
 type Vec3 = cgmath::Vector3<f32>;
@@ -212,24 +213,28 @@ pub trait WritePly {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl WriteStl for Mesh {
     fn write_stl(&self, writer: &mut impl std::io::Write) -> std::io::Result<()> {
         write_stl(&self.vertices(), self.num_props(), &self.indices(), writer)
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl WriteStl for Manifold {
     fn write_stl(&self, writer: &mut impl std::io::Write) -> std::io::Result<()> {
         self.to_mesh().write_stl(writer)
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl WritePly for Mesh {
     fn write_ply(&self, writer: &mut impl std::io::Write) -> std::io::Result<()> {
         write_ply(&self.vertices(), self.num_props(), &self.indices(), writer)
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl WritePly for Manifold {
     fn write_ply(&self, writer: &mut impl std::io::Write) -> std::io::Result<()> {
         self.to_mesh().write_ply(writer)
