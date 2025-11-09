@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>布尔运算调试工具</title>
+    <style>
+        body {
+            font-family: monospace;
+            margin: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+        }
+        .test-case {
+            border: 1px solid #ddd;
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .result {
+            background: #f8f9fa;
+            padding: 10px;
+            margin: 10px 0;
+            border-left: 4px solid #007bff;
+        }
+        .error {
+            background: #f8d7da;
+            border-left-color: #dc3545;
+        }
+        button {
+            padding: 10px 15px;
+            margin: 5px;
+            border: none;
+            background: #007bff;
+            color: white;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 3px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 布尔运算调试工具</h1>
+        <p>这个工具用于详细分析布尔运算的计算过程和结果</p>
+
+        <button onclick="debugUnion()">调试并集</button>
+        <button onclick="debugIntersection()">调试交集</button>
+        <button onclick="debugDifference()">调试差集</button>
+        <button onclick="debugBoundingBox()">调试包围盒</button>
+        <button onclick="clearResults()">清空结果</button>
+
+        <div id="results"></div>
+    </div>
+
+    <script type="module">
+        import init, { DemoManifold } from './pkg/manifold_rs.js';
+
+        let wasmModule = null;
+
+        async function initWasm() {
+            try {
+                wasmModule = await init();
+                log('✅ WASM 模块初始化成功');
+                return true;
+            } catch (error) {
+                log('❌ WASM 模块初始化失败: ' + error.message);
+                return false;
+            }
+        }
+
+        function log(message, isError = false) {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = `result ${isError ? 'error' : ''}`;
+            div.innerHTML = `<strong>[${new Date().toLocaleTimeString()}]</strong> ${message}`;
+            results.appendChild(div);
+            console.log(message);
+        }
+
+        function logObject(title, obj) {
+            const results = document.getElementById('results');
+            const div = document.createElement('div');
+            div.className = 'result';
+            div.innerHTML = `<strong>${title}:</strong><pre>${JSON.stringify(obj, null, 2)}</pre>`;
+            results.appendChild(div);
+        }
+
+        function getMeshInfo(manifold, name) {
+            try {
+                const meshData = manifold.to_mesh();
+                const vertices = meshData.vertices;
+                const indices = meshData.indices;
+                
+                // 计算包围盒
+                let min = { x: Infinity, y: Infinity, z: Infinity };
+                let max = { x: -Infinity, y: -Infinity, z: -Infinity };
+                
+                for (let i = 0; i < vertices.length; i += 3) {
+                    const x = vertices[i];
+                    const y = vertices[i + 1];
+                    const z = vertices[i + 2];
+                    
+                    min.x = Math.min(min.x, x);
+                    min.y = Math.min(min.y, y);
+                    min.z = Math.min(min.z, z);
+                    max.x = Math.max(max.x, x);
+                    max.y = Math.max(max.y, y);
+                    max.z = Math.max(max.z, z);
+                }
+
+                const size = {
+                    x: max.x - min.x,
+                    y: max.y - min.y,
+                    z: max.z - min.z
+                };
+
+                const center = {
+                    x: (min.x + max.x) / 2,
+                    y: (min.y + max.y) / 2,
+                    z: (min.z + max.z) / 2
+                };
+
+                const volume = size.x * size.y * size.z;
+
+                return {
+                    name,
+                    vertexCount: vertices.length / 3,
+                    triangleCount: indices.length / 3,
+                    boundingBox: { min, max, size, center },
+                    approximateVolume: volume
+                };
+            } catch (error) {
+                return { name, error: error.message };
+            }
+        }
+
+        window.debugUnion = async function() {
+            if (!wasmModule) {
+                log('请先初始化 WASM 模块', true);
+                return;
+            }
+
+            log('🔍 开始调试并集操作...');
+
+            try {
+                // 创建两个测试对象
+                const sphere1 = DemoManifold.sphere(1.0, 16);
+                const sphere2 = DemoManifold.sphere(1.0, 16);
+                const sphere2_translated = sphere2.translate(1.0, 0.0, 0.0);
+
+                // 获取详细信息
+                const info1 = getMeshInfo(sphere1, '球体1 (原点)');
+                const info2 = getMeshInfo(sphere2_translated, '球体2 (平移后)');
+
+                logObject('球体1 信息', info1);
+                logObject('球体2 信息', info2);
+
+                // 执行并集操作
+                const startTime = performance.now();
+                const unionResult = sphere1.union(sphere2_translated);
+                const endTime = performance.now();
+
+                const unionInfo = getMeshInfo(unionResult, '并集结果');
+                logObject('并集结果信息', unionInfo);
+
+                log(`⏱️ 并集操作耗时: ${(endTime - startTime).toFixed(2)}ms`);
+
+                // 分析结果合理性
+                const expectedMinVolume = Math.max(info1.approximateVolume, info2.approximateVolume);
+                const expectedMaxVolume = info1.approximateVolume + info2.approximateVolume;
+                
+                if (unionInfo.approximateVolume >= expectedMinVolume && unionInfo.approximateVolume <= expectedMaxVolume) {
+                    log('✅ 并集体积在合理范围内');
+                } else {
+                    log(`⚠️ 并集体积可能不合理: ${unionInfo.approximateVolume.toFixed(2)} (期望: ${expectedMinVolume.toFixed(2)} - ${expectedMaxVolume.toFixed(2)})`, true);
+                }
+
+            } catch (error) {
+                log('❌ 并集调试失败: ' + error.message, true);
+            }
+        };
+
+        window.debugIntersection = async function() {
+            if (!wasmModule) {
+                log('请先初始化 WASM 模块', true);
+                return;
+            }
+
+            log('🔍 开始调试交集操作...');
+
+            try {
+                // 创建两个重叠的立方体
+                const cube1 = DemoManifold.cube(2.0);
+                const cube2 = DemoManifold.cube(2.0);
+                const cube2_translated = cube2.translate(1.0, 0.0, 0.0);
+
+                const info1 = getMeshInfo(cube1, '立方体1');
+                const info2 = getMeshInfo(cube2_translated, '立方体2 (平移后)');
+
+                logObject('立方体1 信息', info1);
+                logObject('立方体2 信息', info2);
+
+                // 计算理论交集
+                const overlap = {
+                    x: Math.max(0, Math.min(info1.boundingBox.max.x, info2.boundingBox.max.x) - Math.max(info1.boundingBox.min.x, info2.boundingBox.min.x)),
+                    y: Math.max(0, Math.min(info1.boundingBox.max.y, info2.boundingBox.max.y) - Math.max(info1.boundingBox.min.y, info2.boundingBox.min.y)),
+                    z: Math.max(0, Math.min(info1.boundingBox.max.z, info2.boundingBox.max.z) - Math.max(info1.boundingBox.min.z, info2.boundingBox.min.z))
+                };
+
+                const theoreticalIntersectionVolume = overlap.x * overlap.y * overlap.z;
+                logObject('理论交集重叠区域', { overlap, volume: theoreticalIntersectionVolume });
+
+                // 执行交集操作
+                const startTime = performance.now();
+                const intersectionResult = cube1.intersection(cube2_translated);
+                const endTime = performance.now();
+
+                const intersectionInfo = getMeshInfo(intersectionResult, '交集结果');
+                logObject('交集结果信息', intersectionInfo);
+
+                log(`⏱️ 交集操作耗时: ${(endTime - startTime).toFixed(2)}ms`);
+
+                // 分析结果
+                if (theoreticalIntersectionVolume > 0) {
+                    if (intersectionInfo.approximateVolume > 0 && intersectionInfo.approximateVolume <= Math.min(info1.approximateVolume, info2.approximateVolume)) {
+                        log('✅ 交集结果在合理范围内');
+                    } else {
+                        log(`⚠️ 交集体积可能不合理: ${intersectionInfo.approximateVolume.toFixed(2)} (理论: ${theoreticalIntersectionVolume.toFixed(2)})`, true);
+                    }
+                } else {
+                    log('ℹ️ 理论上应该没有交集');
+                }
+
+            } catch (error) {
+                log('❌ 交集调试失败: ' + error.message, true);
+            }
+        };
+
+        window.debugDifference = async function() {
+            if (!wasmModule) {
+                log('请先初始化 WASM 模块', true);
+                return;
+            }
+
+            log('🔍 开始调试差集操作...');
+
+            try {
+                // 创建大球和小球
+                const largeSphere = DemoManifold.sphere(1.5, 16);
+                const smallSphere = DemoManifold.sphere(0.8, 16);
+                const smallSphere_translated = smallSphere.translate(0.5, 0.0, 0.0);
+
+                const info1 = getMeshInfo(largeSphere, '大球');
+                const info2 = getMeshInfo(smallSphere_translated, '小球 (平移后)');
+
+                logObject('大球信息', info1);
+                logObject('小球信息', info2);
+
+                // 执行差集操作
+                const startTime = performance.now();
+                const differenceResult = largeSphere.difference(smallSphere_translated);
+                const endTime = performance.now();
+
+                const differenceInfo = getMeshInfo(differenceResult, '差集结果');
+                logObject('差集结果信息', differenceInfo);
+
+                log(`⏱️ 差集操作耗时: ${(endTime - startTime).toFixed(2)}ms`);
+
+                // 分析结果
+                if (differenceInfo.approximateVolume < info1.approximateVolume) {
+                    log('✅ 差集结果体积小于原始对象，符合预期');
+                } else {
+                    log(`⚠️ 差集结果体积不合理: ${differenceInfo.approximateVolume.toFixed(2)} >= ${info1.approximateVolume.toFixed(2)}`, true);
+                }
+
+            } catch (error) {
+                log('❌ 差集调试失败: ' + error.message, true);
+            }
+        };
+
+        window.debugBoundingBox = async function() {
+            if (!wasmModule) {
+                log('请先初始化 WASM 模块', true);
+                return;
+            }
+
+            log('🔍 开始调试包围盒计算...');
+
+            try {
+                // 测试不同几何体的包围盒
+                const sphere = DemoManifold.sphere(1.0, 16);
+                const cube = DemoManifold.cube(2.0);
+                const cylinder = DemoManifold.cylinder(1.0, 2.0, 16);
+
+                const sphereInfo = getMeshInfo(sphere, '球体');
+                const cubeInfo = getMeshInfo(cube, '立方体');
+                const cylinderInfo = getMeshInfo(cylinder, '圆柱体');
+
+                logObject('球体包围盒', sphereInfo.boundingBox);
+                logObject('立方体包围盒', cubeInfo.boundingBox);
+                logObject('圆柱体包围盒', cylinderInfo.boundingBox);
+
+                // 验证包围盒的合理性
+                log('📊 包围盒合理性检查:');
+                
+                // 球体应该是近似立方体的包围盒
+                const sphereSize = sphereInfo.boundingBox.size;
+                if (Math.abs(sphereSize.x - sphereSize.y) < 0.1 && Math.abs(sphereSize.y - sphereSize.z) < 0.1) {
+                    log('✅ 球体包围盒接近立方体，合理');
+                } else {
+                    log('⚠️ 球体包围盒不对称，可能有问题', true);
+                }
+
+                // 立方体包围盒应该是正方形
+                const cubeSize = cubeInfo.boundingBox.size;
+                if (Math.abs(cubeSize.x - cubeSize.y) < 0.1 && Math.abs(cubeSize.y - cubeSize.z) < 0.1) {
+                    log('✅ 立方体包围盒是正方形，合理');
+                } else {
+                    log('⚠️ 立方体包围盒不是正方形，可能有问题', true);
+                }
+
+            } catch (error) {
+                log('❌ 包围盒调试失败: ' + error.message, true);
+            }
+        };
+
+        window.clearResults = function() {
+            document.getElementById('results').innerHTML = '';
+        };
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', async () => {
+            await initWasm();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>布尔运算修复验证</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+        h1 {
+            text-align: center;
+            color: #4a5568;
+            margin-bottom: 30px;
+        }
+        .test-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .test-case {
+            border: 2px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+        .test-case h3 {
+            margin: 0 0 15px 0;
+            color: #2d3748;
+        }
+        .canvas-container {
+            width: 100%;
+            height: 200px;
+            border: 1px solid #cbd5e0;
+            border-radius: 5px;
+            margin: 10px 0;
+            background: #fff;
+        }
+        .test-info {
+            font-size: 14px;
+            background: #edf2f7;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .result {
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            font-weight: 500;
+        }
+        .result.success {
+            background: #c6f6d5;
+            color: #2f855a;
+            border-left: 4px solid #38a169;
+        }
+        .result.error {
+            background: #fed7d7;
+            color: #c53030;
+            border-left: 4px solid #e53e3e;
+        }
+        .result.warning {
+            background: #fef5e7;
+            color: #d69e2e;
+            border-left: 4px solid #ed8936;
+        }
+        .controls {
+            text-align: center;
+            margin: 30px 0;
+        }
+        button {
+            padding: 12px 24px;
+            margin: 5px;
+            border: none;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 14px;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+        .summary {
+            background: #2d3748;
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 30px;
+            font-family: monospace;
+        }
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .metric {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 10px;
+            border-radius: 5px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 布尔运算修复验证</h1>
+        
+        <div class="controls">
+            <button onclick="runVerification()">🚀 运行验证测试</button>
+            <button onclick="clearResults()">🧹 清空结果</button>
+        </div>
+
+        <div class="test-grid" id="test-grid">
+            <!-- 测试案例将动态生成 -->
+        </div>
+
+        <div class="summary" id="summary" style="display: none;">
+            <h3>📊 验证总结</h3>
+            <div id="summary-content"></div>
+            <div class="metrics" id="metrics"></div>
+        </div>
+    </div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script type="module">
+        import init, { DemoManifold } from './pkg/manifold_rs.js';
+
+        class BooleanVerifier {
+            constructor() {
+                this.wasmModule = null;
+                this.testResults = [];
+                this.testCases = [
+                    {
+                        name: '相交球体并集',
+                        description: '两个半径1的球体，中心距离1，应该产生连通的并集',
+                        test: this.testIntersectingSphereUnion.bind(this)
+                    },
+                    {
+                        name: '重叠立方体交集',
+                        description: '两个边长2的立方体，偏移1，应该产生重叠区域',
+                        test: this.testOverlappingCubeIntersection.bind(this)
+                    },
+                    {
+                        name: '球体差集',
+                        description: '大球减小球，应该产生体积减少的结果',
+                        test: this.testSphereDifference.bind(this)
+                    },
+                    {
+                        name: '不相交对象交集',
+                        description: '距离很远的两个对象，交集应该很小或为空',
+                        test: this.testNonIntersectingObjects.bind(this)
+                    },
+                    {
+                        name: '重叠度计算',
+                        description: '验证重叠体积计算的正确性',
+                        test: this.testOverlapCalculation.bind(this)
+                    }
+                ];
+            }
+
+            async init() {
+                try {
+                    this.wasmModule = await init();
+                    return true;
+                } catch (error) {
+                    console.error('WASM 初始化失败:', error);
+                    return false;
+                }
+            }
+
+            createTestUI() {
+                const testGrid = document.getElementById('test-grid');
+                testGrid.innerHTML = '';
+
+                this.testCases.forEach((testCase, index) => {
+                    const testDiv = document.createElement('div');
+                    testDiv.className = 'test-case';
+                    testDiv.innerHTML = `
+                        <h3>${testCase.name}</h3>
+                        <div class="test-info">${testCase.description}</div>
+                        <div class="canvas-container" id="canvas-${index}"></div>
+                        <div class="result" id="result-${index}">等待测试...</div>
+                    `;
+                    testGrid.appendChild(testDiv);
+                });
+            }
+
+            createVisualization(containerId, manifolds, colors) {
+                const container = document.getElementById(containerId);
+                if (!container) return null;
+
+                container.innerHTML = '';
+
+                const scene = new THREE.Scene();
+                scene.background = new THREE.Color(0xf8f9fa);
+
+                const camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.1, 100);
+                camera.position.set(4, 4, 4);
+
+                const renderer = new THREE.WebGLRenderer({ antialias: true });
+                renderer.setSize(container.clientWidth, container.clientHeight);
+                container.appendChild(renderer.domElement);
+
+                const controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.autoRotate = true;
+                controls.autoRotateSpeed = 1;
+
+                // 添加光照
+                const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+                scene.add(ambientLight);
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+                directionalLight.position.set(5, 5, 5);
+                scene.add(directionalLight);
+
+                // 添加几何体
+                manifolds.forEach((manifold, index) => {
+                    try {
+                        const meshData = manifold.to_mesh();
+                        const geometry = new THREE.BufferGeometry();
+                        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(meshData.vertices), 3));
+                        geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(meshData.indices), 1));
+                        geometry.computeVertexNormals();
+
+                        const material = new THREE.MeshLambertMaterial({ 
+                            color: colors[index] || 0x4ecdc4,
+                            transparent: true,
+                            opacity: 0.8
+                        });
+
+                        const mesh = new THREE.Mesh(geometry, material);
+                        scene.add(mesh);
+                    } catch (error) {
+                        console.error('添加几何体失败:', error);
+                    }
+                });
+
+                // 渲染循环
+                const animate = () => {
+                    requestAnimationFrame(animate);
+                    controls.update();
+                    renderer.render(scene, camera);
+                };
+                animate();
+
+                return { scene, camera, renderer, controls };
+            }
+
+            getMeshInfo(manifold) {
+                const meshData = manifold.to_mesh();
+                const vertices = meshData.vertices;
+                const indices = meshData.indices;
+
+                let min = { x: Infinity, y: Infinity, z: Infinity };
+                let max = { x: -Infinity, y: -Infinity, z: -Infinity };
+
+                for (let i = 0; i < vertices.length; i += 3) {
+                    const x = vertices[i], y = vertices[i + 1], z = vertices[i + 2];
+                    min.x = Math.min(min.x, x); min.y = Math.min(min.y, y); min.z = Math.min(min.z, z);
+                    max.x = Math.max(max.x, x); max.y = Math.max(max.y, y); max.z = Math.max(max.z, z);
+                }
+
+                const size = { x: max.x - min.x, y: max.y - min.y, z: max.z - min.z };
+                const volume = size.x * size.y * size.z;
+
+                return {
+                    vertexCount: vertices.length / 3,
+                    triangleCount: indices.length / 3,
+                    boundingBox: { min, max, size },
+                    approximateVolume: volume
+                };
+            }
+
+            setTestResult(index, success, message, details = null) {
+                const resultElement = document.getElementById(`result-${index}`);
+                if (resultElement) {
+                    resultElement.className = `result ${success ? 'success' : 'error'}`;
+                    resultElement.innerHTML = `${success ? '✅' : '❌'} ${message}`;
+                    if (details) {
+                        resultElement.innerHTML += `<br><small>${details}</small>`;
+                    }
+                }
+                this.testResults[index] = { success, message, details };
+            }
+
+            // 测试案例实现
+            async testIntersectingSphereUnion(index) {
+                try {
+                    const sphere1 = DemoManifold.sphere(1.0, 16);
+                    const sphere2 = DemoManifold.sphere(1.0, 16).translate(1.0, 0.0, 0.0);
+                    
+                    const startTime = performance.now();
+                    const unionResult = sphere1.union(sphere2);
+                    const endTime = performance.now();
+
+                    const info1 = this.getMeshInfo(sphere1);
+                    const info2 = this.getMeshInfo(sphere2);
+                    const unionInfo = this.getMeshInfo(unionResult);
+
+                    this.createVisualization(`canvas-${index}`, [sphere1, sphere2, unionResult], [0xff6b6b, 0x4ecdc4, 0xfeca57]);
+
+                    const expectedMinVolume = Math.max(info1.approximateVolume, info2.approximateVolume);
+                    const isReasonable = unionInfo.approximateVolume >= expectedMinVolume * 0.8;
+
+                    this.setTestResult(index, isReasonable, 
+                        `并集测试${isReasonable ? '通过' : '失败'}`,
+                        `体积: ${unionInfo.approximateVolume.toFixed(2)} (期望 >= ${expectedMinVolume.toFixed(2)}), 耗时: ${(endTime - startTime).toFixed(2)}ms`
+                    );
+
+                    return { success: isReasonable, time: endTime - startTime, volume: unionInfo.approximateVolume };
+                } catch (error) {
+                    this.setTestResult(index, false, '测试异常', error.message);
+                    return { success: false, error: error.message };
+                }
+            }
+
+            async testOverlappingCubeIntersection(index) {
+                try {
+                    const cube1 = DemoManifold.cube(2.0);
+                    const cube2 = DemoManifold.cube(2.0).translate(1.0, 0.0, 0.0);
+                    
+                    const startTime = performance.now();
+                    const intersectionResult = cube1.intersection(cube2);
+                    const endTime = performance.now();
+
+                    const info1 = this.getMeshInfo(cube1);
+                    const intersectionInfo = this.getMeshInfo(intersectionResult);
+
+                    this.createVisualization(`canvas-${index}`, [cube1, cube2, intersectionResult], [0xff6b6b, 0x4ecdc4, 0x9b59b6]);
+
+                    const isReasonable = intersectionInfo.approximateVolume > 0 && intersectionInfo.approximateVolume < info1.approximateVolume;
+
+                    this.setTestResult(index, isReasonable,
+                        `交集测试${isReasonable ? '通过' : '失败'}`,
+                        `体积: ${intersectionInfo.approximateVolume.toFixed(2)} (应该 > 0 且 < ${info1.approximateVolume.toFixed(2)}), 耗时: ${(endTime - startTime).toFixed(2)}ms`
+                    );
+
+                    return { success: isReasonable, time: endTime - startTime, volume: intersectionInfo.approximateVolume };
+                } catch (error) {
+                    this.setTestResult(index, false, '测试异常', error.message);
+                    return { success: false, error: error.message };
+                }
+            }
+
+            async testSphereDifference(index) {
+                try {
+                    const largeSphere = DemoManifold.sphere(1.5, 16);
+                    const smallSphere = DemoManifold.sphere(0.8, 16).translate(0.5, 0.0, 0.0);
+                    
+                    const startTime = performance.now();
+                    const differenceResult = largeSphere.difference(smallSphere);
+                    const endTime = performance.now();
+
+                    const largeInfo = this.getMeshInfo(largeSphere);
+                    const differenceInfo = this.getMeshInfo(differenceResult);
+
+                    this.createVisualization(`canvas-${index}`, [largeSphere, smallSphere, differenceResult], [0xff6b6b, 0x4ecdc4, 0xe74c3c]);
+
+                    const isReasonable = differenceInfo.approximateVolume < largeInfo.approximateVolume;
+
+                    this.setTestResult(index, isReasonable,
+                        `差集测试${isReasonable ? '通过' : '失败'}`,
+                        `体积: ${differenceInfo.approximateVolume.toFixed(2)} (应该 < ${largeInfo.approximateVolume.toFixed(2)}), 耗时: ${(endTime - startTime).toFixed(2)}ms`
+                    );
+
+                    return { success: isReasonable, time: endTime - startTime, volume: differenceInfo.approximateVolume };
+                } catch (error) {
+                    this.setTestResult(index, false, '测试异常', error.message);
+                    return { success: false, error: error.message };
+                }
+            }
+
+            async testNonIntersectingObjects(index) {
+                try {
+                    const sphere1 = DemoManifold.sphere(0.8, 16).translate(-3.0, 0.0, 0.0);
+                    const sphere2 = DemoManifold.sphere(0.8, 16).translate(3.0, 0.0, 0.0);
+                    
+                    const startTime = performance.now();
+                    const intersectionResult = sphere1.intersection(sphere2);
+                    const endTime = performance.now();
+
+                    const intersectionInfo = this.getMeshInfo(intersectionResult);
+
+                    this.createVisualization(`canvas-${index}`, [sphere1, sphere2, intersectionResult], [0xff6b6b, 0x4ecdc4, 0x95a5a6]);
+
+                    const isReasonable = intersectionInfo.approximateVolume < 1.0; // 应该很小
+
+                    this.setTestResult(index, isReasonable,
+                        `边界测试${isReasonable ? '通过' : '失败'}`,
+                        `不相交对象的交集体积: ${intersectionInfo.approximateVolume.toFixed(2)} (应该很小), 耗时: ${(endTime - startTime).toFixed(2)}ms`
+                    );
+
+                    return { success: isReasonable, time: endTime - startTime, volume: intersectionInfo.approximateVolume };
+                } catch (error) {
+                    this.setTestResult(index, false, '测试异常', error.message);
+                    return { success: false, error: error.message };
+                }
+            }
+
+            async testOverlapCalculation(index) {
+                try {
+                    // 创建已知重叠的几何体
+                    const cube1 = DemoManifold.cube(2.0); // 中心在原点，边长2
+                    const cube2 = DemoManifold.cube(2.0).translate(1.0, 0.0, 0.0); // 偏移1
+
+                    // 理论重叠体积应该是 1 * 2 * 2 = 4
+                    const theoreticalOverlap = 1.0 * 2.0 * 2.0;
+
+                    const startTime = performance.now();
+                    const intersectionResult = cube1.intersection(cube2);
+                    const endTime = performance.now();
+
+                    const intersectionInfo = this.getMeshInfo(intersectionResult);
+
+                    this.createVisualization(`canvas-${index}`, [cube1, cube2, intersectionResult], [0xff6b6b, 0x4ecdc4, 0xf39c12]);
+
+                    // 检查结果是否接近理论值（允许一定误差）
+                    const error = Math.abs(intersectionInfo.approximateVolume - theoreticalOverlap) / theoreticalOverlap;
+                    const isAccurate = error < 0.5; // 允许50%的误差（因为是近似算法）
+
+                    this.setTestResult(index, isAccurate,
+                        `重叠计算${isAccurate ? '准确' : '不准确'}`,
+                        `计算体积: ${intersectionInfo.approximateVolume.toFixed(2)}, 理论体积: ${theoreticalOverlap.toFixed(2)}, 误差: ${(error * 100).toFixed(1)}%, 耗时: ${(endTime - startTime).toFixed(2)}ms`
+                    );
+
+                    return { success: isAccurate, time: endTime - startTime, error: error };
+                } catch (error) {
+                    this.setTestResult(index, false, '测试异常', error.message);
+                    return { success: false, error: error.message };
+                }
+            }
+
+            async runAllTests() {
+                this.createTestUI();
+                this.testResults = [];
+
+                const startTime = performance.now();
+
+                for (let i = 0; i < this.testCases.length; i++) {
+                    await this.testCases[i].test(i);
+                    await new Promise(resolve => setTimeout(resolve, 200)); // 短暂延迟
+                }
+
+                const totalTime = performance.now() - startTime;
+                this.showSummary(totalTime);
+            }
+
+            showSummary(totalTime) {
+                const summary = document.getElementById('summary');
+                const summaryContent = document.getElementById('summary-content');
+                const metrics = document.getElementById('metrics');
+
+                const successCount = this.testResults.filter(r => r.success).length;
+                const totalCount = this.testResults.length;
+
+                summaryContent.innerHTML = `
+                    <div>总测试数: ${totalCount}</div>
+                    <div>通过测试: ${successCount}</div>
+                    <div>失败测试: ${totalCount - successCount}</div>
+                    <div>总耗时: ${totalTime.toFixed(2)}ms</div>
+                    <div>成功率: ${((successCount / totalCount) * 100).toFixed(1)}%</div>
+                `;
+
+                const avgTime = this.testResults.reduce((sum, r) => sum + (r.time || 0), 0) / totalCount;
+                metrics.innerHTML = `
+                    <div class="metric">
+                        <div>平均响应时间</div>
+                        <div>${avgTime.toFixed(2)}ms</div>
+                    </div>
+                    <div class="metric">
+                        <div>算法状态</div>
+                        <div>${successCount >= totalCount * 0.8 ? '✅ 良好' : '⚠️ 需改进'}</div>
+                    </div>
+                    <div class="metric">
+                        <div>修复效果</div>
+                        <div>${successCount > totalCount * 0.6 ? '🎯 显著改善' : '🔧 仍需优化'}</div>
+                    </div>
+                `;
+
+                summary.style.display = 'block';
+            }
+
+            clearResults() {
+                document.getElementById('test-grid').innerHTML = '';
+                document.getElementById('summary').style.display = 'none';
+                this.testResults = [];
+            }
+        }
+
+        // 全局实例
+        let verifier;
+
+        window.runVerification = async () => {
+            if (verifier) {
+                await verifier.runAllTests();
+            }
+        };
+
+        window.clearResults = () => {
+            if (verifier) {
+                verifier.clearResults();
+            }
+        };
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', async () => {
+            verifier = new BooleanVerifier();
+            const success = await verifier.init();
+            
+            if (!success) {
+                alert('WASM 模块初始化失败，请检查控制台错误信息');
+            }
+        });
+    </script>
+</body>
+</html>

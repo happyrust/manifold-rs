@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>原生 vs 演示版本对比</title>
+    <style>
+        body {
+            font-family: 'Courier New', monospace;
+            margin: 20px;
+            background: #f5f5f5;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            border-bottom: 3px solid #e74c3c;
+            padding-bottom: 10px;
+        }
+        .comparison {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin: 30px 0;
+        }
+        .version {
+            border: 2px solid #ecf0f1;
+            border-radius: 8px;
+            padding: 20px;
+            background: #fafafa;
+        }
+        .version h2 {
+            color: #3498db;
+            margin-top: 0;
+        }
+        .result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        .info {
+            background: #ebf3fd;
+            color: #3498db;
+            border-left: 4px solid #3498db;
+        }
+        .error {
+            background: #fadbd8;
+            color: #e74c3c;
+            border-left: 4px solid #e74c3c;
+        }
+        button {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #c0392b;
+        }
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+            font-size: 12px;
+        }
+        .data-table th, .data-table td {
+            border: 1px solid #bdc3c7;
+            padding: 6px 8px;
+            text-align: left;
+        }
+        .data-table th {
+            background: #34495e;
+            color: white;
+        }
+        .data-table tr:nth-child(even) {
+            background: #f8f9fa;
+        }
+        .highlight {
+            background: #fff3cd !important;
+            color: #856404;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 原生 vs 演示版本对比测试</h1>
+        <p style="text-align: center; color: #7f8c8d;">
+            验证我们当前使用的是哪个版本的 manifold 实现
+        </p>
+
+        <div style="text-align: center; margin: 20px 0;">
+            <button onclick="runComparison()">🚀 运行对比测试</button>
+            <button onclick="clearResults()">🧹 清空结果</button>
+        </div>
+
+        <div class="comparison">
+            <div class="version">
+                <h2>🎯 当前 WASM 版本</h2>
+                <div class="info">我们当前在 Web 中使用的版本</div>
+                <div id="current-results"></div>
+            </div>
+            
+            <div class="version">
+                <h2>📊 预期原生结果</h2>
+                <div class="info">基于 manifold 库文档的预期结果</div>
+                <div id="expected-results"></div>
+            </div>
+        </div>
+
+        <div id="analysis" style="margin-top: 30px;"></div>
+    </div>
+
+    <script type="module">
+        import init, { DemoManifold } from './pkg/manifold_rs.js';
+
+        let wasmModule = null;
+
+        async function initWasm() {
+            try {
+                wasmModule = await init();
+                return true;
+            } catch (error) {
+                console.error('WASM 初始化失败:', error);
+                return false;
+            }
+        }
+
+        function addResult(containerId, message, isError = false) {
+            const container = document.getElementById(containerId);
+            const div = document.createElement('div');
+            div.className = `result ${isError ? 'error' : 'info'}`;
+            div.innerHTML = message;
+            container.appendChild(div);
+        }
+
+        function createTable(data, title) {
+            let html = `<h3>${title}</h3><table class="data-table">`;
+            html += '<tr><th>属性</th><th>值</th></tr>';
+            
+            for (const [key, value] of Object.entries(data)) {
+                html += `<tr><td>${key}</td><td>${value}</td></tr>`;
+            }
+            
+            html += '</table>';
+            return html;
+        }
+
+        function getMeshInfo(manifold, name) {
+            try {
+                const meshData = manifold.to_mesh();
+                const vertices = meshData.vertices;
+                const indices = meshData.indices;
+                
+                // 计算包围盒
+                let minX = vertices[0], maxX = vertices[0];
+                let minY = vertices[1], maxY = vertices[1];
+                let minZ = vertices[2], maxZ = vertices[2];
+                
+                for (let i = 0; i < vertices.length; i += 3) {
+                    const x = vertices[i], y = vertices[i+1], z = vertices[i+2];
+                    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+                }
+                
+                const sizeX = maxX - minX;
+                const sizeY = maxY - minY;
+                const sizeZ = maxZ - minZ;
+                const volume = sizeX * sizeY * sizeZ;
+                
+                return {
+                    '顶点数': Math.round(vertices.length / 3),
+                    '三角形数': Math.round(indices.length / 3),
+                    '包围盒X': sizeX.toFixed(3),
+                    '包围盒Y': sizeY.toFixed(3),
+                    '包围盒Z': sizeZ.toFixed(3),
+                    '近似体积': volume.toFixed(3)
+                };
+            } catch (error) {
+                return { '错误': error.message };
+            }
+        }
+
+        function getExpectedResults() {
+            // 基于 manifold 库文档和几何原理的预期结果
+            return {
+                sphere_r1_s32: {
+                    '顶点数': '~1000',
+                    '三角形数': '~2000', 
+                    '包围盒X': '~2.000',
+                    '包围盒Y': '~2.000',
+                    '包围盒Z': '~2.000',
+                    '近似体积': '~8.000',
+                    '说明': '半径1的球体，32分段'
+                },
+                cube_2x2x2: {
+                    '顶点数': '8',
+                    '三角形数': '12',
+                    '包围盒X': '2.000',
+                    '包围盒Y': '2.000', 
+                    '包围盒Z': '2.000',
+                    '近似体积': '8.000',
+                    '说明': '2x2x2的立方体'
+                },
+                cylinder_r1_h2_s32: {
+                    '顶点数': '~130',
+                    '三角形数': '~250',
+                    '包围盒X': '~2.000',
+                    '包围盒Y': '~2.000',
+                    '包围盒Z': '2.000',
+                    '近似体积': '~8.000',
+                    '说明': '半径1高度2的圆柱体，32分段'
+                },
+                union_spheres: {
+                    '说明': '两个相交球体的并集',
+                    '预期': '体积应该在单球体积和两球体积之和之间',
+                    '形状': '应该是连通的复合形状，不是简单的立方体'
+                },
+                intersection_cubes: {
+                    '说明': '两个重叠立方体的交集',
+                    '预期': '体积应该等于重叠区域体积(约4.0)',
+                    '形状': '应该是立方体形状的重叠区域'
+                }
+            };
+        }
+
+        window.runComparison = async function() {
+            if (!wasmModule) {
+                alert('WASM 模块未初始化');
+                return;
+            }
+            
+            // 清空之前的结果
+            document.getElementById('current-results').innerHTML = '';
+            document.getElementById('expected-results').innerHTML = '';
+            document.getElementById('analysis').innerHTML = '';
+            
+            try {
+                // 测试当前 WASM 版本
+                addResult('current-results', '<h3>🔍 测试基本几何体</h3>');
+                
+                // 球体测试
+                const sphere = DemoManifold.sphere(1.0, 32);
+                const sphereInfo = getMeshInfo(sphere, '球体');
+                addResult('current-results', createTable(sphereInfo, '球体 (半径=1, 分段=32)'));
+                
+                // 立方体测试
+                const cube = DemoManifold.cube(2.0);
+                const cubeInfo = getMeshInfo(cube, '立方体');
+                addResult('current-results', createTable(cubeInfo, '立方体 (2x2x2)'));
+                
+                // 圆柱体测试
+                const cylinder = DemoManifold.cylinder(1.0, 2.0, 32);
+                const cylinderInfo = getMeshInfo(cylinder, '圆柱体');
+                addResult('current-results', createTable(cylinderInfo, '圆柱体 (半径=1, 高度=2, 分段=32)'));
+                
+                // 布尔运算测试
+                addResult('current-results', '<h3>🔧 测试布尔运算</h3>');
+                
+                const sphere1 = DemoManifold.sphere(1.0, 16);
+                const sphere2 = DemoManifold.sphere(1.0, 16).translate(1.0, 0.0, 0.0);
+                const unionResult = sphere1.union(sphere2);
+                const unionInfo = getMeshInfo(unionResult, '并集');
+                addResult('current-results', createTable(unionInfo, '球体并集'));
+                
+                const cube1 = DemoManifold.cube(2.0);
+                const cube2 = DemoManifold.cube(2.0).translate(1.0, 0.0, 0.0);
+                const intersectionResult = cube1.intersection(cube2);
+                const intersectionInfo = getMeshInfo(intersectionResult, '交集');
+                addResult('current-results', createTable(intersectionInfo, '立方体交集'));
+                
+                // 显示预期结果
+                const expected = getExpectedResults();
+                addResult('expected-results', '<h3>📚 预期结果 (基于 manifold 文档)</h3>');
+                
+                for (const [key, data] of Object.entries(expected)) {
+                    addResult('expected-results', createTable(data, key.replace(/_/g, ' ')));
+                }
+                
+                // 分析结果
+                analyzeResults(sphereInfo, cubeInfo, cylinderInfo, unionInfo, intersectionInfo, expected);
+                
+            } catch (error) {
+                addResult('current-results', `错误: ${error.message}`, true);
+            }
+        };
+
+        function analyzeResults(sphereInfo, cubeInfo, cylinderInfo, unionInfo, intersectionInfo, expected) {
+            const analysis = document.getElementById('analysis');
+            analysis.innerHTML = '<h2>🔍 分析结果</h2>';
+            
+            const analysisDiv = document.createElement('div');
+            analysisDiv.style.background = '#2c3e50';
+            analysisDiv.style.color = 'white';
+            analysisDiv.style.padding = '20px';
+            analysisDiv.style.borderRadius = '8px';
+            
+            let html = '<h3>关键发现:</h3><ul>';
+            
+            // 检查球体
+            const sphereVertices = parseInt(sphereInfo['顶点数']);
+            if (sphereVertices < 100) {
+                html += '<li class="highlight">⚠️ 球体顶点数过少，可能使用了简化算法</li>';
+            } else {
+                html += '<li>✅ 球体顶点数合理</li>';
+            }
+            
+            // 检查立方体
+            const cubeVertices = parseInt(cubeInfo['顶点数']);
+            if (cubeVertices === 8) {
+                html += '<li>✅ 立方体顶点数正确 (8个顶点)</li>';
+            } else {
+                html += '<li class="highlight">⚠️ 立方体顶点数异常，期望8个</li>';
+            }
+            
+            // 检查并集
+            const unionVertices = parseInt(unionInfo['顶点数']);
+            const unionVolume = parseFloat(unionInfo['近似体积']);
+            if (unionVertices < 50 || unionVolume < 10) {
+                html += '<li class="highlight">❌ 并集结果异常，可能使用了错误的算法</li>';
+            } else {
+                html += '<li>✅ 并集结果看起来合理</li>';
+            }
+            
+            // 检查交集
+            const intersectionVolume = parseFloat(intersectionInfo['近似体积']);
+            if (Math.abs(intersectionVolume - 4.0) > 2.0) {
+                html += '<li class="highlight">❌ 交集体积异常，期望约4.0</li>';
+            } else {
+                html += '<li>✅ 交集体积合理</li>';
+            }
+            
+            html += '</ul>';
+            
+            // 总结
+            html += '<h3>总结:</h3>';
+            if (sphereVertices < 100 || unionVertices < 50) {
+                html += '<p style="color: #e74c3c; font-weight: bold;">🚨 当前使用的是简化的演示算法，不是原生的 manifold 库！</p>';
+                html += '<p>建议: 需要修改 WASM 绑定以使用真正的 manifold 库。</p>';
+            } else {
+                html += '<p style="color: #27ae60; font-weight: bold;">✅ 当前使用的可能是原生的 manifold 库。</p>';
+            }
+            
+            analysisDiv.innerHTML = html;
+            analysis.appendChild(analysisDiv);
+        }
+
+        window.clearResults = function() {
+            document.getElementById('current-results').innerHTML = '';
+            document.getElementById('expected-results').innerHTML = '';
+            document.getElementById('analysis').innerHTML = '';
+        };
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', async () => {
+            const success = await initWasm();
+            if (!success) {
+                alert('WASM 模块初始化失败');
+            }
+        });
+    </script>
+</body>
+</html>

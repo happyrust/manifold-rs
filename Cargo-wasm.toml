@@ -1,0 +1,53 @@
+# WASM 专用 Cargo 配置
+# 使用方法: wasm-pack build --target web --features wasm --no-default-features -- --manifest-path Cargo-wasm.toml
+
+[package]
+name = "manifold-rs"
+version = "0.5.0"
+description = "Rust wrapper for manifold - WASM Demo"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/WilstonOreo/manifold-rs"
+
+[lib]
+name = "manifold_rs"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+# 使用简化的构建脚本
+build = "build-wasm.rs"
+
+[dependencies]
+wasm-bindgen = { version = "0.2", features = ["serde-serialize"] }
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "console",
+    "Window",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "HtmlCanvasElement",
+    "WebGlRenderingContext",
+    "WebGl2RenderingContext",
+] }
+serde = { version = "1.0", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+console_error_panic_hook = "0.1"
+
+# 数学库
+cgmath = "0.18.0"
+
+[features]
+default = ["wasm"]
+wasm = ["wasm-bindgen", "js-sys", "web-sys", "serde", "serde-wasm-bindgen", "console_error_panic_hook"]
+
+# 排除不必要的文件
+exclude = [
+    "glm/**/*",
+    "manifold/**/*",
+    "examples/**/*",
+    "target/**/*",
+    "pkg/**/*",
+    "web/**/*",
+]

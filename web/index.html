@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manifold-RS WebAssembly 演示</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        .sidebar {
+            width: 300px;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: 2px 0 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .main-content {
+            flex: 1;
+            position: relative;
+        }
+
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        .control-group {
+            margin-bottom: 25px;
+            padding: 15px;
+            background: rgba(255, 255, 255, 0.7);
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .control-group h3 {
+            margin-bottom: 15px;
+            color: #4a5568;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #2d3748;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            margin-bottom: 5px;
+        }
+
+        input[type="number"] {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #e2e8f0;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            border: none;
+            border-radius: 5px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .boolean-ops {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .boolean-ops button {
+            padding: 8px;
+            font-size: 12px;
+        }
+
+        .status {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-size: 14px;
+            z-index: 1000;
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 1001;
+        }
+
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .error {
+            background: #fed7d7;
+            color: #c53030;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            border-left: 4px solid #c53030;
+        }
+
+        .success {
+            background: #c6f6d5;
+            color: #2f855a;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            border-left: 4px solid #2f855a;
+        }
+
+        .value-display {
+            font-size: 12px;
+            color: #666;
+            text-align: right;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <h2 style="margin-bottom: 20px; color: #4a5568;">Manifold-RS 控制面板</h2>
+            
+            <!-- 基本几何体创建 -->
+            <div class="control-group">
+                <h3>🔵 基本几何体</h3>
+                
+                <div class="form-group">
+                    <label>球体半径</label>
+                    <input type="range" id="sphere-radius" min="0.5" max="5" step="0.1" value="1">
+                    <div class="value-display" id="sphere-radius-value">1.0</div>
+                </div>
+                
+                <div class="form-group">
+                    <label>球体分段数</label>
+                    <input type="range" id="sphere-segments" min="8" max="64" step="4" value="32">
+                    <div class="value-display" id="sphere-segments-value">32</div>
+                </div>
+                
+                <button onclick="createSphere()">创建球体</button>
+                
+                <div class="form-group">
+                    <label>立方体尺寸</label>
+                    <input type="range" id="cube-size" min="0.5" max="5" step="0.1" value="2">
+                    <div class="value-display" id="cube-size-value">2.0</div>
+                </div>
+                
+                <button onclick="createCube()">创建立方体</button>
+                
+                <div class="form-group">
+                    <label>圆柱体半径</label>
+                    <input type="range" id="cylinder-radius" min="0.5" max="3" step="0.1" value="1">
+                    <div class="value-display" id="cylinder-radius-value">1.0</div>
+                </div>
+                
+                <div class="form-group">
+                    <label>圆柱体高度</label>
+                    <input type="range" id="cylinder-height" min="0.5" max="5" step="0.1" value="2">
+                    <div class="value-display" id="cylinder-height-value">2.0</div>
+                </div>
+                
+                <button onclick="createCylinder()">创建圆柱体</button>
+            </div>
+
+            <!-- 布尔运算 -->
+            <div class="control-group">
+                <h3>🔧 布尔运算</h3>
+                <p style="font-size: 12px; color: #666; margin-bottom: 10px;">
+                    先创建两个几何体，然后执行布尔运算
+                </p>
+                <div class="boolean-ops">
+                    <button onclick="performUnion()">并集</button>
+                    <button onclick="performIntersection()">交集</button>
+                    <button onclick="performDifference()">差集</button>
+                    <button onclick="clearAll()">清空</button>
+                </div>
+            </div>
+
+            <!-- 变换操作 -->
+            <div class="control-group">
+                <h3>📐 变换操作</h3>
+                
+                <div class="form-group">
+                    <label>平移 X</label>
+                    <input type="range" id="translate-x" min="-5" max="5" step="0.1" value="0">
+                    <div class="value-display" id="translate-x-value">0.0</div>
+                </div>
+                
+                <div class="form-group">
+                    <label>平移 Y</label>
+                    <input type="range" id="translate-y" min="-5" max="5" step="0.1" value="0">
+                    <div class="value-display" id="translate-y-value">0.0</div>
+                </div>
+                
+                <div class="form-group">
+                    <label>平移 Z</label>
+                    <input type="range" id="translate-z" min="-5" max="5" step="0.1" value="0">
+                    <div class="value-display" id="translate-z-value">0.0</div>
+                </div>
+                
+                <button onclick="applyTransform()">应用变换</button>
+            </div>
+
+            <!-- 渲染设置 -->
+            <div class="control-group">
+                <h3>🎨 渲染设置</h3>
+                <button onclick="toggleWireframe()">切换线框模式</button>
+                <button onclick="resetCamera()">重置相机</button>
+                <button onclick="exportMesh()">导出网格</button>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div id="canvas-container"></div>
+            <div class="status" id="status">准备就绪</div>
+            <div class="loading" id="loading" style="display: none;">
+                <div class="spinner"></div>
+                <div>加载中...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <!-- 主应用脚本 -->
+    <script type="module" src="app.js"></script>
+</body>
+</html>

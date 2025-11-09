@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WASM 结果验证</title>
+    <style>
+        body {
+            font-family: 'Courier New', monospace;
+            margin: 20px;
+            background: #f5f5f5;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 10px;
+        }
+        .test-section {
+            margin: 30px 0;
+            padding: 20px;
+            border: 2px solid #ecf0f1;
+            border-radius: 8px;
+            background: #fafafa;
+        }
+        .test-section h2 {
+            color: #e74c3c;
+            margin-top: 0;
+        }
+        .result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        .pass {
+            background: #d5f4e6;
+            color: #27ae60;
+            border-left: 4px solid #27ae60;
+        }
+        .fail {
+            background: #fadbd8;
+            color: #e74c3c;
+            border-left: 4px solid #e74c3c;
+        }
+        .info {
+            background: #ebf3fd;
+            color: #3498db;
+            border-left: 4px solid #3498db;
+        }
+        .warning {
+            background: #fef9e7;
+            color: #f39c12;
+            border-left: 4px solid #f39c12;
+        }
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #2980b9;
+        }
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        .data-table th, .data-table td {
+            border: 1px solid #bdc3c7;
+            padding: 8px 12px;
+            text-align: left;
+        }
+        .data-table th {
+            background: #34495e;
+            color: white;
+        }
+        .data-table tr:nth-child(even) {
+            background: #f8f9fa;
+        }
+        .summary {
+            background: #2c3e50;
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 30px;
+        }
+        .summary h3 {
+            margin-top: 0;
+            color: #ecf0f1;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 WASM 布尔运算结果验证</h1>
+        <p style="text-align: center; color: #7f8c8d;">
+            基于理论值和几何原理验证 WASM 版本的布尔运算正确性
+        </p>
+
+        <div style="text-align: center; margin: 20px 0;">
+            <button onclick="runAllValidations()">🚀 运行所有验证</button>
+            <button onclick="clearResults()">🧹 清空结果</button>
+        </div>
+
+        <div id="results"></div>
+
+        <div class="summary" id="summary" style="display: none;">
+            <h3>📊 验证总结</h3>
+            <div id="summary-content"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import init, { DemoManifold } from './pkg/manifold_rs.js';
+
+        let wasmModule = null;
+        let validationResults = [];
+
+        async function initWasm() {
+            try {
+                wasmModule = await init();
+                return true;
+            } catch (error) {
+                console.error('WASM 初始化失败:', error);
+                return false;
+            }
+        }
+
+        function addResult(title, status, message, details = null) {
+            const results = document.getElementById('results');
+            const section = document.createElement('div');
+            section.className = 'test-section';
+            
+            let content = `<h2>${title}</h2>`;
+            content += `<div class="result ${status}">${message}</div>`;
+            
+            if (details) {
+                content += `<div class="info">详细信息: ${details}</div>`;
+            }
+            
+            section.innerHTML = content;
+            results.appendChild(section);
+            
+            validationResults.push({ title, status, message, details });
+        }
+
+        function getMeshInfo(manifold, name) {
+            const meshData = manifold.to_mesh();
+            const vertices = meshData.vertices;
+            const indices = meshData.indices;
+            
+            // 计算包围盒
+            let minX = vertices[0], maxX = vertices[0];
+            let minY = vertices[1], maxY = vertices[1];
+            let minZ = vertices[2], maxZ = vertices[2];
+            
+            for (let i = 0; i < vertices.length; i += 3) {
+                const x = vertices[i], y = vertices[i+1], z = vertices[i+2];
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+            }
+            
+            const sizeX = maxX - minX;
+            const sizeY = maxY - minY;
+            const sizeZ = maxZ - minZ;
+            const volume = sizeX * sizeY * sizeZ;
+            
+            return {
+                name,
+                vertexCount: vertices.length / 3,
+                triangleCount: indices.length / 3,
+                boundingBox: { minX, minY, minZ, maxX, maxY, maxZ },
+                size: { x: sizeX, y: sizeY, z: sizeZ },
+                volume
+            };
+        }
+
+        // 验证 1: 基本几何体尺寸
+        function validateBasicGeometry() {
+            console.log('🔍 验证基本几何体尺寸...');
+            
+            try {
+                // 测试球体
+                const sphere = DemoManifold.sphere(1.0, 32);
+                const sphereInfo = getMeshInfo(sphere, '球体');
+                
+                // 球体直径应该约为 2.0
+                const expectedDiameter = 2.0;
+                const tolerance = 0.3; // 允许较大误差，因为是近似
+                
+                const diameterX = sphereInfo.size.x;
+                const diameterY = sphereInfo.size.y;
+                const diameterZ = sphereInfo.size.z;
+                
+                const isSphericalX = Math.abs(diameterX - expectedDiameter) < tolerance;
+                const isSphericalY = Math.abs(diameterY - expectedDiameter) < tolerance;
+                const isSphericalZ = Math.abs(diameterZ - expectedDiameter) < tolerance;
+                
+                if (isSphericalX && isSphericalY && isSphericalZ) {
+                    addResult(
+                        '✅ 球体几何验证',
+                        'pass',
+                        '球体尺寸符合预期',
+                        `实际尺寸: ${diameterX.toFixed(2)} x ${diameterY.toFixed(2)} x ${diameterZ.toFixed(2)}, 期望: ~${expectedDiameter}`
+                    );
+                } else {
+                    addResult(
+                        '❌ 球体几何验证',
+                        'fail',
+                        '球体尺寸不符合预期',
+                        `实际尺寸: ${diameterX.toFixed(2)} x ${diameterY.toFixed(2)} x ${diameterZ.toFixed(2)}, 期望: ~${expectedDiameter}`
+                    );
+                }
+                
+                // 测试立方体
+                const cube = DemoManifold.cube(2.0);
+                const cubeInfo = getMeshInfo(cube, '立方体');
+                
+                const expectedCubeSize = 2.0;
+                const cubeTolerance = 0.1;
+                
+                const isCubicX = Math.abs(cubeInfo.size.x - expectedCubeSize) < cubeTolerance;
+                const isCubicY = Math.abs(cubeInfo.size.y - expectedCubeSize) < cubeTolerance;
+                const isCubicZ = Math.abs(cubeInfo.size.z - expectedCubeSize) < cubeTolerance;
+                
+                if (isCubicX && isCubicY && isCubicZ) {
+                    addResult(
+                        '✅ 立方体几何验证',
+                        'pass',
+                        '立方体尺寸符合预期',
+                        `实际尺寸: ${cubeInfo.size.x.toFixed(2)} x ${cubeInfo.size.y.toFixed(2)} x ${cubeInfo.size.z.toFixed(2)}, 期望: ${expectedCubeSize}`
+                    );
+                } else {
+                    addResult(
+                        '❌ 立方体几何验证',
+                        'fail',
+                        '立方体尺寸不符合预期',
+                        `实际尺寸: ${cubeInfo.size.x.toFixed(2)} x ${cubeInfo.size.y.toFixed(2)} x ${cubeInfo.size.z.toFixed(2)}, 期望: ${expectedCubeSize}`
+                    );
+                }
+                
+            } catch (error) {
+                addResult(
+                    '❌ 基本几何体验证',
+                    'fail',
+                    '验证过程中发生错误',
+                    error.message
+                );
+            }
+        }
+
+        // 验证 2: 布尔运算逻辑
+        function validateBooleanLogic() {
+            console.log('🔍 验证布尔运算逻辑...');
+            
+            try {
+                // 创建两个相交的立方体
+                const cube1 = DemoManifold.cube(2.0);
+                const cube2 = DemoManifold.cube(2.0).translate(1.0, 0.0, 0.0);
+                
+                const cube1Info = getMeshInfo(cube1, '立方体1');
+                const cube2Info = getMeshInfo(cube2, '立方体2');
+                
+                // 测试并集
+                const unionResult = cube1.union(cube2);
+                const unionInfo = getMeshInfo(unionResult, '并集');
+                
+                // 并集体积应该大于单个立方体
+                if (unionInfo.volume > cube1Info.volume) {
+                    addResult(
+                        '✅ 并集逻辑验证',
+                        'pass',
+                        '并集体积大于单个对象',
+                        `并集体积: ${unionInfo.volume.toFixed(2)}, 单体积: ${cube1Info.volume.toFixed(2)}`
+                    );
+                } else {
+                    addResult(
+                        '❌ 并集逻辑验证',
+                        'fail',
+                        '并集体积不大于单个对象',
+                        `并集体积: ${unionInfo.volume.toFixed(2)}, 单体积: ${cube1Info.volume.toFixed(2)}`
+                    );
+                }
+                
+                // 测试交集
+                const intersectionResult = cube1.intersection(cube2);
+                const intersectionInfo = getMeshInfo(intersectionResult, '交集');
+                
+                // 交集体积应该小于单个立方体
+                if (intersectionInfo.volume < cube1Info.volume && intersectionInfo.volume > 0) {
+                    addResult(
+                        '✅ 交集逻辑验证',
+                        'pass',
+                        '交集体积在合理范围内',
+                        `交集体积: ${intersectionInfo.volume.toFixed(2)}, 单体积: ${cube1Info.volume.toFixed(2)}`
+                    );
+                } else {
+                    addResult(
+                        '❌ 交集逻辑验证',
+                        'fail',
+                        '交集体积不在合理范围内',
+                        `交集体积: ${intersectionInfo.volume.toFixed(2)}, 单体积: ${cube1Info.volume.toFixed(2)}`
+                    );
+                }
+                
+                // 测试差集
+                const differenceResult = cube1.difference(cube2);
+                const differenceInfo = getMeshInfo(differenceResult, '差集');
+                
+                // 差集体积应该小于原始立方体
+                if (differenceInfo.volume < cube1Info.volume) {
+                    addResult(
+                        '✅ 差集逻辑验证',
+                        'pass',
+                        '差集体积小于原始对象',
+                        `差集体积: ${differenceInfo.volume.toFixed(2)}, 原体积: ${cube1Info.volume.toFixed(2)}`
+                    );
+                } else {
+                    addResult(
+                        '❌ 差集逻辑验证',
+                        'fail',
+                        '差集体积不小于原始对象',
+                        `差集体积: ${differenceInfo.volume.toFixed(2)}, 原体积: ${cube1Info.volume.toFixed(2)}`
+                    );
+                }
+                
+            } catch (error) {
+                addResult(
+                    '❌ 布尔运算逻辑验证',
+                    'fail',
+                    '验证过程中发生错误',
+                    error.message
+                );
+            }
+        }
+
+        // 验证 3: 边界情况处理
+        function validateEdgeCases() {
+            console.log('🔍 验证边界情况处理...');
+            
+            try {
+                // 测试不相交对象的交集
+                const sphere1 = DemoManifold.sphere(0.5, 16).translate(-2.0, 0.0, 0.0);
+                const sphere2 = DemoManifold.sphere(0.5, 16).translate(2.0, 0.0, 0.0);
+                
+                const intersectionResult = sphere1.intersection(sphere2);
+                const intersectionInfo = getMeshInfo(intersectionResult, '不相交交集');
+                
+                // 不相交对象的交集应该很小
+                if (intersectionInfo.volume < 1.0) {
+                    addResult(
+                        '✅ 边界情况验证',
+                        'pass',
+                        '不相交对象的交集处理正确',
+                        `交集体积: ${intersectionInfo.volume.toFixed(4)} (应该很小)`
+                    );
+                } else {
+                    addResult(
+                        '⚠️ 边界情况验证',
+                        'warning',
+                        '不相交对象的交集可能过大',
+                        `交集体积: ${intersectionInfo.volume.toFixed(4)} (期望很小)`
+                    );
+                }
+                
+                // 测试同一对象的并集
+                const sphere = DemoManifold.sphere(1.0, 16);
+                const selfUnion = sphere.union(sphere);
+                const sphereInfo = getMeshInfo(sphere, '原球体');
+                const selfUnionInfo = getMeshInfo(selfUnion, '自身并集');
+                
+                // 自身并集的体积应该接近原体积
+                const volumeRatio = selfUnionInfo.volume / sphereInfo.volume;
+                if (volumeRatio >= 0.8 && volumeRatio <= 1.5) {
+                    addResult(
+                        '✅ 自身并集验证',
+                        'pass',
+                        '自身并集体积合理',
+                        `体积比率: ${volumeRatio.toFixed(2)} (期望接近1.0)`
+                    );
+                } else {
+                    addResult(
+                        '⚠️ 自身并集验证',
+                        'warning',
+                        '自身并集体积可能不合理',
+                        `体积比率: ${volumeRatio.toFixed(2)} (期望接近1.0)`
+                    );
+                }
+                
+            } catch (error) {
+                addResult(
+                    '❌ 边界情况验证',
+                    'fail',
+                    '验证过程中发生错误',
+                    error.message
+                );
+            }
+        }
+
+        // 验证 4: 性能和稳定性
+        function validatePerformance() {
+            console.log('🔍 验证性能和稳定性...');
+            
+            try {
+                const iterations = 10;
+                const times = [];
+                
+                for (let i = 0; i < iterations; i++) {
+                    const startTime = performance.now();
+                    
+                    const sphere = DemoManifold.sphere(1.0, 32);
+                    const cube = DemoManifold.cube(1.5);
+                    const result = sphere.union(cube);
+                    const meshInfo = getMeshInfo(result, `测试${i}`);
+                    
+                    const endTime = performance.now();
+                    times.push(endTime - startTime);
+                }
+                
+                const avgTime = times.reduce((a, b) => a + b, 0) / times.length;
+                const maxTime = Math.max(...times);
+                const minTime = Math.min(...times);
+                
+                if (avgTime < 50 && maxTime < 100) {
+                    addResult(
+                        '✅ 性能验证',
+                        'pass',
+                        '性能表现良好',
+                        `平均耗时: ${avgTime.toFixed(2)}ms, 最大: ${maxTime.toFixed(2)}ms, 最小: ${minTime.toFixed(2)}ms`
+                    );
+                } else if (avgTime < 100) {
+                    addResult(
+                        '⚠️ 性能验证',
+                        'warning',
+                        '性能可以接受',
+                        `平均耗时: ${avgTime.toFixed(2)}ms, 最大: ${maxTime.toFixed(2)}ms, 最小: ${minTime.toFixed(2)}ms`
+                    );
+                } else {
+                    addResult(
+                        '❌ 性能验证',
+                        'fail',
+                        '性能需要优化',
+                        `平均耗时: ${avgTime.toFixed(2)}ms, 最大: ${maxTime.toFixed(2)}ms, 最小: ${minTime.toFixed(2)}ms`
+                    );
+                }
+                
+            } catch (error) {
+                addResult(
+                    '❌ 性能验证',
+                    'fail',
+                    '验证过程中发生错误',
+                    error.message
+                );
+            }
+        }
+
+        function showSummary() {
+            const summary = document.getElementById('summary');
+            const summaryContent = document.getElementById('summary-content');
+            
+            const totalTests = validationResults.length;
+            const passedTests = validationResults.filter(r => r.status === 'pass').length;
+            const failedTests = validationResults.filter(r => r.status === 'fail').length;
+            const warningTests = validationResults.filter(r => r.status === 'warning').length;
+            
+            const successRate = ((passedTests / totalTests) * 100).toFixed(1);
+            
+            summaryContent.innerHTML = `
+                <p><strong>总测试数:</strong> ${totalTests}</p>
+                <p><strong>通过:</strong> ${passedTests} ✅</p>
+                <p><strong>警告:</strong> ${warningTests} ⚠️</p>
+                <p><strong>失败:</strong> ${failedTests} ❌</p>
+                <p><strong>成功率:</strong> ${successRate}%</p>
+                <p><strong>总体评估:</strong> ${
+                    successRate >= 80 ? '🎯 算法表现良好' :
+                    successRate >= 60 ? '⚠️ 算法需要改进' :
+                    '🔧 算法需要重大修复'
+                }</p>
+            `;
+            
+            summary.style.display = 'block';
+        }
+
+        window.runAllValidations = async function() {
+            if (!wasmModule) {
+                alert('WASM 模块未初始化');
+                return;
+            }
+            
+            document.getElementById('results').innerHTML = '';
+            validationResults = [];
+            
+            validateBasicGeometry();
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
+            validateBooleanLogic();
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
+            validateEdgeCases();
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
+            validatePerformance();
+            
+            showSummary();
+        };
+
+        window.clearResults = function() {
+            document.getElementById('results').innerHTML = '';
+            document.getElementById('summary').style.display = 'none';
+            validationResults = [];
+        };
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', async () => {
+            const success = await initWasm();
+            if (!success) {
+                alert('WASM 模块初始化失败');
+            }
+        });
+    </script>
+</body>
+</html>

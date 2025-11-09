@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>简单调试</title>
+    <style>
+        body { font-family: monospace; padding: 20px; }
+        .result { margin: 10px 0; padding: 10px; background: #f0f0f0; }
+        .error { background: #ffcccc; }
+        button { padding: 10px; margin: 5px; }
+    </style>
+</head>
+<body>
+    <h1>布尔运算调试</h1>
+    <button onclick="testBasic()">测试基本功能</button>
+    <button onclick="testBoundingBox()">测试包围盒</button>
+    <button onclick="testOverlap()">测试重叠计算</button>
+    <div id="output"></div>
+
+    <script type="module">
+        import init, { DemoManifold } from './pkg/manifold_rs.js';
+
+        let wasmModule = null;
+
+        async function initWasm() {
+            try {
+                wasmModule = await init();
+                log('✅ WASM 初始化成功');
+                return true;
+            } catch (error) {
+                log('❌ WASM 初始化失败: ' + error.message, true);
+                return false;
+            }
+        }
+
+        function log(message, isError = false) {
+            const output = document.getElementById('output');
+            const div = document.createElement('div');
+            div.className = isError ? 'result error' : 'result';
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            output.appendChild(div);
+            console.log(message);
+        }
+
+        function getMeshInfo(manifold, name) {
+            try {
+                const meshData = manifold.to_mesh();
+                const vertices = meshData.vertices;
+                const indices = meshData.indices;
+                
+                log(`${name} - 顶点数: ${vertices.length/3}, 三角形数: ${indices.length/3}`);
+                
+                // 计算包围盒
+                if (vertices.length > 0) {
+                    let minX = vertices[0], maxX = vertices[0];
+                    let minY = vertices[1], maxY = vertices[1];
+                    let minZ = vertices[2], maxZ = vertices[2];
+                    
+                    for (let i = 0; i < vertices.length; i += 3) {
+                        const x = vertices[i], y = vertices[i+1], z = vertices[i+2];
+                        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                        minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+                    }
+                    
+                    const sizeX = maxX - minX;
+                    const sizeY = maxY - minY;
+                    const sizeZ = maxZ - minZ;
+                    const volume = sizeX * sizeY * sizeZ;
+                    
+                    log(`${name} - 包围盒: (${minX.toFixed(2)},${minY.toFixed(2)},${minZ.toFixed(2)}) 到 (${maxX.toFixed(2)},${maxY.toFixed(2)},${maxZ.toFixed(2)})`);
+                    log(`${name} - 尺寸: ${sizeX.toFixed(2)} x ${sizeY.toFixed(2)} x ${sizeZ.toFixed(2)}, 体积: ${volume.toFixed(2)}`);
+                    
+                    return { vertices: vertices.length/3, triangles: indices.length/3, volume, size: {x: sizeX, y: sizeY, z: sizeZ} };
+                }
+                return null;
+            } catch (error) {
+                log(`${name} - 错误: ${error.message}`, true);
+                return null;
+            }
+        }
+
+        window.testBasic = async function() {
+            if (!wasmModule) {
+                log('请先初始化 WASM', true);
+                return;
+            }
+
+            log('=== 基本功能测试 ===');
+            
+            try {
+                // 创建基本几何体
+                const sphere = DemoManifold.sphere(1.0, 16);
+                const cube = DemoManifold.cube(2.0);
+                const cylinder = DemoManifold.cylinder(1.0, 2.0, 16);
+                
+                getMeshInfo(sphere, '球体(半径1)');
+                getMeshInfo(cube, '立方体(边长2)');
+                getMeshInfo(cylinder, '圆柱体(半径1,高2)');
+                
+                log('✅ 基本几何体创建成功');
+                
+            } catch (error) {
+                log('❌ 基本功能测试失败: ' + error.message, true);
+            }
+        };
+
+        window.testBoundingBox = async function() {
+            if (!wasmModule) {
+                log('请先初始化 WASM', true);
+                return;
+            }
+
+            log('=== 包围盒测试 ===');
+            
+            try {
+                // 测试球体包围盒
+                const sphere = DemoManifold.sphere(1.0, 16);
+                const sphereInfo = getMeshInfo(sphere, '球体');
+                
+                // 球体的包围盒应该接近 2x2x2 (直径)
+                if (sphereInfo) {
+                    const expectedSize = 2.0;
+                    const tolerance = 0.2;
+                    const sizeOK = Math.abs(sphereInfo.size.x - expectedSize) < tolerance &&
+                                   Math.abs(sphereInfo.size.y - expectedSize) < tolerance &&
+                                   Math.abs(sphereInfo.size.z - expectedSize) < tolerance;
+                    
+                    log(sizeOK ? '✅ 球体包围盒正确' : '❌ 球体包围盒不正确', !sizeOK);
+                }
+                
+                // 测试立方体包围盒
+                const cube = DemoManifold.cube(2.0);
+                const cubeInfo = getMeshInfo(cube, '立方体');
+                
+                if (cubeInfo) {
+                    const expectedSize = 2.0;
+                    const tolerance = 0.1;
+                    const sizeOK = Math.abs(cubeInfo.size.x - expectedSize) < tolerance &&
+                                   Math.abs(cubeInfo.size.y - expectedSize) < tolerance &&
+                                   Math.abs(cubeInfo.size.z - expectedSize) < tolerance;
+                    
+                    log(sizeOK ? '✅ 立方体包围盒正确' : '❌ 立方体包围盒不正确', !sizeOK);
+                }
+                
+            } catch (error) {
+                log('❌ 包围盒测试失败: ' + error.message, true);
+            }
+        };
+
+        window.testOverlap = async function() {
+            if (!wasmModule) {
+                log('请先初始化 WASM', true);
+                return;
+            }
+
+            log('=== 重叠计算测试 ===');
+            
+            try {
+                // 创建两个相交的球体
+                const sphere1 = DemoManifold.sphere(1.0, 16);
+                const sphere2 = DemoManifold.sphere(1.0, 16).translate(1.0, 0.0, 0.0);
+                
+                const info1 = getMeshInfo(sphere1, '球体1');
+                const info2 = getMeshInfo(sphere2, '球体2(平移)');
+                
+                // 测试并集
+                log('--- 测试并集 ---');
+                const unionResult = sphere1.union(sphere2);
+                const unionInfo = getMeshInfo(unionResult, '并集结果');
+                
+                if (unionInfo && info1) {
+                    const volumeIncrease = unionInfo.volume > info1.volume;
+                    log(volumeIncrease ? '✅ 并集体积增加' : '❌ 并集体积没有增加', !volumeIncrease);
+                }
+                
+                // 测试交集
+                log('--- 测试交集 ---');
+                const intersectionResult = sphere1.intersection(sphere2);
+                const intersectionInfo = getMeshInfo(intersectionResult, '交集结果');
+                
+                if (intersectionInfo && info1) {
+                    const volumeDecrease = intersectionInfo.volume < info1.volume;
+                    log(volumeDecrease ? '✅ 交集体积减少' : '❌ 交集体积没有减少', !volumeDecrease);
+                }
+                
+                // 测试差集
+                log('--- 测试差集 ---');
+                const differenceResult = sphere1.difference(sphere2);
+                const differenceInfo = getMeshInfo(differenceResult, '差集结果');
+                
+                if (differenceInfo && info1) {
+                    const volumeDecrease = differenceInfo.volume < info1.volume;
+                    log(volumeDecrease ? '✅ 差集体积减少' : '❌ 差集体积没有减少', !volumeDecrease);
+                }
+                
+            } catch (error) {
+                log('❌ 重叠计算测试失败: ' + error.message, true);
+            }
+        };
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', async () => {
+            await initWasm();
+        });
+    </script>
+</body>
+</html>
