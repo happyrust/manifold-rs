@@ -132,7 +132,7 @@ impl DemoManifold {
     #[wasm_bindgen]
     pub fn translate(&self, x: f32, y: f32, z: f32) -> DemoManifold {
         let mut new_vertices = self.mesh_data.vertices.clone();
-        
+
         // 对每个顶点应用平移
         for i in (0..new_vertices.len()).step_by(3) {
             new_vertices[i] += x;
@@ -153,7 +153,7 @@ impl DemoManifold {
     #[wasm_bindgen]
     pub fn scale(&self, x: f32, y: f32, z: f32) -> DemoManifold {
         let mut new_vertices = self.mesh_data.vertices.clone();
-        
+
         // 对每个顶点应用缩放
         for i in (0..new_vertices.len()).step_by(3) {
             new_vertices[i] *= x;
@@ -202,21 +202,14 @@ impl DemoManifold {
         let (min1, max1) = self.get_bounding_box();
         let (min2, max2) = other.get_bounding_box();
 
-        let intersect_min = Vec3::new(
-            min1.x.max(min2.x),
-            min1.y.max(min2.y),
-            min1.z.max(min2.z),
-        );
-        let intersect_max = Vec3::new(
-            max1.x.min(max2.x),
-            max1.y.min(max2.y),
-            max1.z.min(max2.z),
-        );
+        let intersect_min = Vec3::new(min1.x.max(min2.x), min1.y.max(min2.y), min1.z.max(min2.z));
+        let intersect_max = Vec3::new(max1.x.min(max2.x), max1.y.min(max2.y), max1.z.min(max2.z));
 
         // 检查是否有有效的交集
-        if intersect_min.x >= intersect_max.x ||
-           intersect_min.y >= intersect_max.y ||
-           intersect_min.z >= intersect_max.z {
+        if intersect_min.x >= intersect_max.x
+            || intersect_min.y >= intersect_max.y
+            || intersect_min.z >= intersect_max.z
+        {
             // 没有交集，返回一个很小的立方体
             return DemoManifold::cube(0.01);
         }
@@ -347,7 +340,7 @@ fn generate_cube_with_dimensions(x_size: f32, y_size: f32, z_size: f32) -> DemoM
     let half_x = x_size / 2.0;
     let half_y = y_size / 2.0;
     let half_z = z_size / 2.0;
-    
+
     #[rustfmt::skip]
     let vertices = vec![
         // 前面
@@ -408,8 +401,8 @@ fn generate_cylinder(radius: f32, height: f32, segments: u32) -> DemoMeshData {
     let half_height = height / 2.0;
 
     // 顶部和底部中心点
-    vertices.extend_from_slice(&[0.0, half_height, 0.0]);   // 顶部中心
-    vertices.extend_from_slice(&[0.0, -half_height, 0.0]);  // 底部中心
+    vertices.extend_from_slice(&[0.0, half_height, 0.0]); // 顶部中心
+    vertices.extend_from_slice(&[0.0, -half_height, 0.0]); // 底部中心
 
     // 生成圆周顶点
     for i in 0..segments {
@@ -426,7 +419,7 @@ fn generate_cylinder(radius: f32, height: f32, segments: u32) -> DemoMeshData {
     // 生成索引
     for i in 0..segments {
         let next = (i + 1) % segments;
-        
+
         let top_current = 2 + i * 2;
         let top_next = 2 + next * 2;
         let bottom_current = 2 + i * 2 + 1;
@@ -434,10 +427,10 @@ fn generate_cylinder(radius: f32, height: f32, segments: u32) -> DemoMeshData {
 
         // 顶面三角形
         indices.extend_from_slice(&[0, top_next, top_current]);
-        
+
         // 底面三角形
         indices.extend_from_slice(&[1, bottom_current, bottom_next]);
-        
+
         // 侧面四边形（两个三角形）
         indices.extend_from_slice(&[top_current, bottom_current, top_next]);
         indices.extend_from_slice(&[top_next, bottom_current, bottom_next]);
@@ -456,6 +449,6 @@ fn generate_cylinder(radius: f32, height: f32, segments: u32) -> DemoMeshData {
 pub fn wasm_main() {
     #[cfg(feature = "console_error_panic_hook")]
     console_error_panic_hook::set_once();
-    
+
     web_sys::console::log_1(&"Manifold-RS WASM Demo 已初始化".into());
 }
